@@ -6,6 +6,11 @@ test('signup through UI, link by code, log a full month, both sign, month locks'
   // Supervisor signs up in the UI
   const supPage = await (await browser.newContext()).newPage();
   const run = Date.now();
+  // Always last month: its signing deadline (end of this month) is still open, so it can be signed.
+  // A fixed month only works until its deadline passes, then this test breaks.
+  const m = new Date(); m.setDate(1); m.setMonth(m.getMonth() - 1);
+  const ym = `${m.getFullYear()}-${String(m.getMonth() + 1).padStart(2, '0')}`;
+  const [mon, month] = ['short', 'long'].map(f => m.toLocaleString('en-US', { month: f as 'short' | 'long' }));
   await supPage.goto('/signup?role=supervisor');
   await supPage.getByLabel('Email').fill(`ui-sup${run}@e2e.test`);
   await supPage.getByLabel('Full name').fill('Lorinda Otto');
@@ -22,16 +27,16 @@ test('signup through UI, link by code, log a full month, both sign, month locks'
   await page.getByRole('button', { name: 'Create account' }).click();
   await page.waitForURL('**/app');
   await page.locator('.highlight input[placeholder=ABCD2345]').fill(code.toLowerCase());
-  await page.locator('.highlight input[type=date]').fill('2026-09-01');
+  await page.locator('.highlight input[type=date]').fill(`${ym}-01`);
   await page.locator('.highlight').getByRole('button', { name: 'Add supervisor' }).click();
   await expect(page.getByRole('heading', { name: 'Log hours' })).toBeVisible();
 
   // A compliant concentrated month under the 2027 rules (the default): 18 h independent, 90 observed minutes, 7.5%+ supervision
   await page.getByLabel('Previous month').click();
-  await logEntry(page, '2026-09-01', '08:00', '17:00');
-  await logEntry(page, '2026-09-02', '08:00', '17:00');
-  await logEntry(page, '2026-09-03', '09:00', '10:30', 'Supervised', 'observation');
-  for (const d of ['04', '05', '06', '07', '08']) await logEntry(page, `2026-09-${d}`, '09:00', '09:30', 'Supervised', 'contact');
+  await logEntry(page, `${ym}-01`, '08:00', '17:00');
+  await logEntry(page, `${ym}-02`, '08:00', '17:00');
+  await logEntry(page, `${ym}-03`, '09:00', '10:30', 'Supervised', 'observation');
+  for (const d of ['04', '05', '06', '07', '08']) await logEntry(page, `${ym}-${d}`, '09:00', '09:30', 'Supervised', 'contact');
   await expect(page.locator('.sync')).toHaveText('✓ Synced');
   await expect(page.locator('.left-col.month .pill.bad')).toHaveCount(0);
   await expect(page.getByText('BCBA · Concentrated · 2027 rules')).toBeVisible();
@@ -46,7 +51,7 @@ test('signup through UI, link by code, log a full month, both sign, month locks'
   await expect(page.locator('.left-row', { hasText: 'Supervision (7.5% min)' })).toHaveCount(1);
 
   await expect(page.locator('.people').getByText(/Sign by|Due in|Past the BACB deadline/)).toBeVisible();
-  await page.getByRole('button', { name: /^Sign Sep/ }).click();
+  await page.getByRole('button', { name: new RegExp(`^Sign ${mon}`) }).click();
   const sign = page.getByRole('button', { name: /for Lorinda Otto/ });
   await page.getByLabel('Type your full name to sign electronically').fill('Pat Traine');
   await expect(sign).toBeDisabled(); // must match your name
@@ -54,10 +59,10 @@ test('signup through UI, link by code, log a full month, both sign, month locks'
   await sign.click();
   await expect(page.getByText('waiting on supervisor')).toBeVisible();
 
-  await supPage.goto('/supervise?month=2026-09');
+  await supPage.goto(`/supervise?month=${ym}`);
   await expect(supPage.getByText('Ready for your signature')).toBeVisible();
   await supPage.getByRole('link', { name: 'Review' }).click();
-  await supPage.getByRole('button', { name: /^Sign September/ }).click();
+  await supPage.getByRole('button', { name: new RegExp(`^Sign ${month}`) }).click();
   await expect(supPage.getByText('The trainee completed the fieldwork in compliance')).toBeVisible(); // 2027 attestation
   await supPage.getByLabel('Type your full name to sign electronically').fill('Lorinda Otto');
   await supPage.getByRole('button', { name: 'Sign & lock month' }).click();
@@ -69,7 +74,7 @@ test('signup through UI, link by code, log a full month, both sign, month locks'
 
   // The prefilled official BACB form downloads, signed and locked
   const [file] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'BACB form (PDF)' }).click()]);
-  expect(file.suggestedFilename()).toBe('BACB monthly form 2026-09 Lorinda Otto.pdf');
+  expect(file.suggestedFilename()).toBe(`BACB monthly form ${ym} Lorinda Otto.pdf`);
   expect((await readFile(await file.path())).subarray(0, 5).toString()).toBe('%PDF-');
 
   // End of fieldwork: the supervisor signs the final form, totalled from the signed month
